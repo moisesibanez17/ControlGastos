@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Dashboard estático e interactivo para visualizar y analizar gastos personales cargados desde Google Sheets.">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    {
+      const theme = localStorage.getItem("theme") || 
+        (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+      document.documentElement.setAttribute("data-theme", theme);
+    }
+  </script>
+  <title>Dashboard de Gastos Personales</title>
+  
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  
+  <!-- CSS Stylesheet -->
+  <link rel="stylesheet" href="styles.css">
+  
+  <!-- PapaParse for CSV parsing -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js" referrerpolicy="no-referrer"></script>
+  
+  <!-- Chart.js for data visualization -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  
+  <!-- Lucide Icons (development version for easy loading) -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body>
+
+  <header class="app-header">
+    <div class="header-container">
+      <div class="brand">
+        <div class="logo-icon">
+          <i data-lucide="wallet"></i>
+        </div>
+        <div class="title-group">
+          <h1>Finanzas Personales</h1>
+          <p class="subtitle">Análisis de Gastos & Tendencias</p>
+        </div>
+      </div>
+      
+      <div class="header-actions">
+        <div id="sync-status" class="sync-status status-loading" title="Verificando conexión con Google Sheets">
+          <span class="status-dot"></span>
+          <span id="sync-text" class="status-text">Cargando datos...</span>
+        </div>
+        
+        <button id="theme-toggle" class="btn-icon" aria-label="Cambiar tema" title="Cambiar Tema">
+          <i data-lucide="sun" class="sun-icon"></i>
+          <i data-lucide="moon" class="moon-icon"></i>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="app-main">
+    <div class="dashboard-container">
+      
+      <!-- Metrics Row -->
+      <section class="metrics-grid" aria-label="Métricas Principales">
+        <!-- Metric 1: Total Spend -->
+        <div class="metric-card" id="metric-total">
+          <div class="metric-header">
+            <span class="metric-title">Gasto Total Acumulado</span>
+            <div class="metric-icon total">
+              <i data-lucide="activity"></i>
+            </div>
+          </div>
+          <div class="metric-body">
+            <span class="metric-value" id="val-total-spend">$0.00</span>
+            <span class="metric-sub" id="val-total-count">0 transacciones</span>
+          </div>
+        </div>
+
+        <!-- Metric 2: Monthly Average -->
+        <div class="metric-card" id="metric-average">
+          <div class="metric-header">
+            <span class="metric-title">Promedio Mensual</span>
+            <div class="metric-icon average">
+              <i data-lucide="trending-up"></i>
+            </div>
+          </div>
+          <div class="metric-body">
+            <span class="metric-value" id="val-avg-spend">$0.00</span>
+            <span class="metric-sub" id="val-active-months">32 meses registrados</span>
+          </div>
+        </div>
+
+        <!-- Metric 3: Latest Month Spend -->
+        <div class="metric-card" id="metric-latest">
+          <div class="metric-header">
+            <span class="metric-title" id="lbl-latest-month">Último Mes</span>
+            <div class="metric-icon latest">
+              <i data-lucide="calendar"></i>
+            </div>
+          </div>
+          <div class="metric-body">
+            <span class="metric-value" id="val-latest-spend">$0.00</span>
+            <span class="metric-sub" id="val-latest-compare">Cargando...</span>
+          </div>
+        </div>
+
+        <!-- Metric 4: Top Category -->
+        <div class="metric-card" id="metric-top-category">
+          <div class="metric-header">
+            <span class="metric-title">Mayor Categoría</span>
+            <div class="metric-icon category">
+              <i data-lucide="pie-chart"></i>
+            </div>
+          </div>
+          <div class="metric-body">
+            <span class="metric-value" id="val-top-category">Cargando...</span>
+            <span class="metric-sub" id="val-top-category-spend">$0.00 en total</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Filter Controls -->
+      <section class="filters-card" aria-label="Filtros del Dashboard">
+        <div class="filters-header">
+          <div class="filters-title">
+            <i data-lucide="sliders-horizontal"></i>
+            <h2>Filtros y Búsqueda</h2>
+          </div>
+          <button id="btn-reset-filters" class="btn btn-secondary btn-sm" disabled>
+            <i data-lucide="rotate-ccw"></i> Reestablecer
+          </button>
+        </div>
+        
+        <div class="filters-grid">
+          <!-- Filter 1: Search -->
+          <div class="filter-group">
+            <label for="filter-search">Buscar Concepto</label>
+            <div class="input-with-icon">
+              <i data-lucide="search" class="input-icon"></i>
+              <input type="text" id="filter-search" placeholder="Ej: Walmart, Oxxo, Rappi..." aria-label="Buscar por Detalle o Concepto">
+            </div>
+          </div>
+
+          <!-- Filter 2: Category -->
+          <div class="filter-group">
+            <label for="filter-category">Categoría</label>
+            <select id="filter-category" aria-label="Filtrar por Categoría">
+              <option value="all">Todas las categorías</option>
+              <!-- Dynamic options -->
+            </select>
+          </div>
+
+          <!-- Filter 3: Month -->
+          <div class="filter-group">
+            <label for="filter-month">Mes Financiero</label>
+            <select id="filter-month" aria-label="Filtrar por Mes Financiero">
+              <option value="all">Todos los meses</option>
+              <!-- Dynamic options -->
+            </select>
+          </div>
+        </div>
+      </section>
+
+      <!-- Charts Section -->
+      <section class="charts-grid" aria-label="Visualizaciones Gráficas">
+        <!-- Chart 1: Monthly Trend -->
+        <div class="chart-card large">
+          <div class="chart-card-header">
+            <h3>Historial de Gastos Mensuales</h3>
+            <p class="chart-subtitle">Gasto acumulado por mes financiero</p>
+          </div>
+          <div class="chart-container">
+            <canvas id="chart-monthly-trend"></canvas>
+          </div>
+        </div>
+
+        <!-- Chart 2: Category Distribution -->
+        <div class="chart-card">
+          <div class="chart-card-header">
+            <h3>Distribución por Categorías</h3>
+            <p class="chart-subtitle">Participación del gasto total</p>
+          </div>
+          <div class="chart-container">
+            <canvas id="chart-categories"></canvas>
+          </div>
+        </div>
+
+        <!-- Chart 3: Top Expensive Concepts -->
+        <div class="chart-card">
+          <div class="chart-card-header">
+            <h3>Top 10 Conceptos más Caros</h3>
+            <p class="chart-subtitle">Transacciones individuales más altas</p>
+          </div>
+          <div class="chart-container">
+            <canvas id="chart-top-concepts"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <!-- Insights Banner -->
+      <section class="insights-section" aria-label="Análisis e Insights">
+        <div class="insights-card">
+          <div class="insights-header">
+            <i data-lucide="lightbulb" class="insights-icon"></i>
+            <h2>Observaciones & Insights Financieros</h2>
+          </div>
+          <div class="insights-grid" id="insights-container">
+            <!-- Dynamic insights go here -->
+            <div class="insight-item loading-placeholder">
+              <p>Analizando transacciones para generar sugerencias...</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Table Section -->
+      <section class="table-card" aria-label="Detalle de Transacciones">
+        <div class="table-card-header">
+          <div class="table-title-group">
+            <h3>Listado de Gastos</h3>
+            <span class="badge" id="table-results-count">Cargando transacciones...</span>
+          </div>
+          
+          <div class="table-actions">
+            <!-- Records per page -->
+            <div class="page-size-selector">
+              <label for="table-page-size">Mostrar:</label>
+              <select id="table-page-size" aria-label="Registros por página">
+                <option value="10">10</option>
+                <option value="25" selected>25</option>
+                <option value="50">50</option>
+                <option value="100">100</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="table-responsive">
+          <table class="expenses-table" id="expenses-table">
+            <thead>
+              <tr>
+                <th class="sortable" data-sort="Fecha">
+                  Fecha <i data-lucide="arrow-up-down" class="sort-icon"></i>
+                </th>
+                <th class="sortable" data-sort="Detalle/Concepto">
+                  Detalle / Concepto <i data-lucide="arrow-up-down" class="sort-icon"></i>
+                </th>
+                <th class="sortable text-right" data-sort="Cantidad">
+                  Cantidad <i data-lucide="arrow-up-down" class="sort-icon"></i>
+                </th>
+                <th class="sortable" data-sort="Categoria">
+                  Categoría <i data-lucide="arrow-up-down" class="sort-icon"></i>
+                </th>
+                <th class="sortable" data-sort="Mes Financiero">
+                  Mes Financiero <i data-lucide="arrow-up-down" class="sort-icon"></i>
+                </th>
+              </tr>
+            </thead>
+            <tbody id="table-body">
+              <!-- Dynamic rows will be inserted here -->
+              <tr>
+                <td colspan="5" class="table-loading">
+                  <div class="spinner-container">
+                    <div class="spinner"></div>
+                    <p>Cargando listado de gastos...</p>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="table-pagination">
+          <button id="btn-prev-page" class="btn btn-secondary btn-sm" disabled>
+            <i data-lucide="chevron-left"></i> Anterior
+          </button>
+          
+          <div class="pagination-pages" id="pagination-pages">
+            <!-- Page buttons will go here -->
+          </div>
+
+          <button id="btn-next-page" class="btn btn-secondary btn-sm" disabled>
+            Siguiente <i data-lucide="chevron-right"></i>
+          </button>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <footer class="app-footer">
+    <div class="footer-container">
+      <p>© 2026 Dashboard de Gastos Personales. Creado con fines de análisis financiero.</p>
+      <p class="source-info">
+        Datos de origen: <a href="https://docs.google.com/spreadsheets/d/1RwBCa3Qk18nWquxBYxfGVy7HX7N4_9i8nsl1F-omXi8/edit?usp=sharing" target="_blank" rel="noopener noreferrer">Google Sheet original <i data-lucide="external-link" class="inline-icon"></i></a>
+      </p>
+    </div>
+  </footer>
+
+  <!-- Application JS Logic -->
+  <script src="app.js" type="module"></script>
+</body>
+</html>
